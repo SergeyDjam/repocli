@@ -45,6 +45,8 @@ so `detect()` scans structurally instead of assuming adjacency.
 | 1048 / 1049 / 1050 | REQUIRE flags / name / version |
 | 1053 / 1054 / 1055 | CONFLICT flags / name / version |
 | 1090 / 1092 / 1091 | OBSOLETE name / flags / version |
+| 1155 / 1218 | DISTTAG / DISTEPOCH (suffix of the `@info@` line) |
+| 1156 / 1158 / 1157 | SUGGESTS name / flags / version |
 | 1064 | **RPMVERSION** — authoritative format detection |
 | 1080–1082 | CHANGELOG time / name / text |
 | 1116–1118 | DIRINDEXES / BASENAMES / DIRNAMES |
@@ -94,15 +96,23 @@ fields in this exact order:
 @conflicts@<joined by @>\n
 @obsoletes@<joined by @>\n
 @requires@<joined by @>\n
+@suggests@<joined by @>\n
 @summary@<summary>\n
 @filesize@<size>\n
-@info@<nvra>@<epoch>@<size>@<group>\n
+@info@<nvra>@<epoch>@<size>@<group>[@<disttag>@<distepoch>]\n
 ```
 
 Dependency entries follow `print_list_entry()`: `name[op evr]`, where
 `op = Fstr[(flags >> 1) & 7]` with `Fstr = ["?0", "<", ">", "?3", "==", "<=", ">=", "?7"]`.
 `RPMSENSE_RPMLIB` (bit 24) entries are skipped; `RPMSENSE_FIND_REQUIRES` (bit 14)
-entries are kept. The `@info@` line is always last.
+entries are kept. `RPMSENSE_MISSINGOK` (bit 19) entries are moved from
+`@requires@` to `@suggests@` (or read from the SUGGESTS* tags); the
+`PREREQ|SCRIPT_*` mask `0x1e40` adds the `[*]` suffix. The two extra `@info@`
+fields are emitted when either DISTTAG or DISTEPOCH is present, with an empty
+slot when only one exists. The two tags are independent string values: a ROSA package may carry
+DISTTAG=`R11` with DISTEPOCH=`0` (shown by urpmq as `Dist=R11`, `DEpoch=0`),
+while our zstd fixture carries `R` and `11`. repocli reads both verbatim and
+writes both fields, e.g. `@R11@0` or `@R@11`. The `@info@` line is always last.
 
 The whole file is passed through the configured compression filter:
 `--synthesis-filter suffix:command` (default `.cz:xz -1`).

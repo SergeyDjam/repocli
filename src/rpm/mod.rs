@@ -156,4 +156,35 @@ mod tests {
             seen
         );
     }
+
+    #[test]
+    fn reads_disttag_and_distepoch_verbatim() {
+        let registry = RpmReaderRegistry::default();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+
+        let cases: &[(&str, Option<&str>, Option<&str>)] = &[
+            (
+                "apk-tools-2.14.11-1-R110.x86_64.rpm",
+                Some("R11"),
+                Some("0"),
+            ),
+            ("appspec-0.6.20-1-R110.x86_64.rpm", Some("R11"), Some("0")),
+            ("zstd-1.5.6-1-R11.x86_64.rpm", Some("R"), Some("11")),
+            ("rpm-4.17.0-26-rosa13.x86_64.rpm", Some("rosa13"), None),
+            ("rpm-6.1.0-2.fc46.x86_64.rpm", None, None),
+        ];
+
+        for (file, disttag, distepoch) in cases {
+            let info = registry
+                .read(&dir.join(file))
+                .unwrap_or_else(|e| panic!("{}: {}", file, e));
+            assert_eq!(info.disttag.as_deref(), *disttag, "disttag in {}", file);
+            assert_eq!(
+                info.distepoch.as_deref(),
+                *distepoch,
+                "distepoch in {}",
+                file
+            );
+        }
+    }
 }

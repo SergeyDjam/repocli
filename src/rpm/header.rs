@@ -141,8 +141,12 @@ impl<'a> Header<'a> {
             Some(p) => p,
             None => return Vec::new(),
         };
-        let mut values = Vec::with_capacity(entry.count.min(4096));
-        for _ in 0..entry.count.min(4096) {
+        // Each string needs at least one NUL byte in the data store, so the
+        // declared count cannot legitimately exceed data_size. Derive the
+        // bound from the header instead of an arbitrary fixed limit.
+        let limit = entry.count.min(self.data_size);
+        let mut values = Vec::with_capacity(limit.min(1 << 20));
+        for _ in 0..limit {
             let rest = match self.raw.get(pos..) {
                 Some(r) => r,
                 None => break,
@@ -170,8 +174,10 @@ impl<'a> Header<'a> {
             Some(p) => p,
             None => return Vec::new(),
         };
-        let mut values = Vec::with_capacity(entry.count.min(65536));
-        for i in 0..entry.count.min(65536) {
+        // Each INT32 occupies 4 bytes in the data store.
+        let limit = entry.count.min(self.data_size / 4);
+        let mut values = Vec::with_capacity(limit.min(1 << 20));
+        for i in 0..limit {
             let at = match start.checked_add(i * 4) {
                 Some(p) => p,
                 None => break,

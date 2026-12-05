@@ -45,6 +45,8 @@ mod tests {
         assert_eq!(info.arch, "x86_64");
         assert_eq!(info.size, 337_026);
         assert_eq!(info.group, "Archiving/Compression");
+        assert_eq!(info.disttag.as_deref(), Some("R"));
+        assert_eq!(info.distepoch.as_deref(), Some("11"));
         assert_eq!(info.provides, vec!["zstd[== 1.5.6-1:11]".to_string()]);
         assert_eq!(info.requires.len(), 26);
         assert!(!info.raw_header.is_empty());

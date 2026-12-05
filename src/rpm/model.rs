@@ -16,10 +16,15 @@ pub struct RpmInfo {
     pub sourcerpm: String,
     /// RPMTAG_SIZE - used for @filesize@ and the @info@ line.
     pub size: u64,
-    /// RPMTAG_GROUP (I18NSTRING) - last field of the @info@ line.
+    /// RPMTAG_GROUP (I18NSTRING) - field of the @info@ line.
     pub group: String,
+    /// RPMTAG_DISTTAG (1155) - optional suffix of the @info@ line.
+    pub disttag: Option<String>,
+    /// RPMTAG_DISTEPOCH (1218) - optional suffix of the @info@ line.
+    pub distepoch: Option<String>,
     pub provides: Vec<String>,
     pub requires: Vec<String>,
+    pub suggests: Vec<String>,
     pub conflicts: Vec<String>,
     pub obsoletes: Vec<String>,
     pub files: Vec<String>,

@@ -236,6 +236,41 @@
 - Экстраполяция старого замера на 5000/10000/40000 пакетов: 21,6 / 43,2 /
   172,8 с при 231 пакет/с; цель ТЗ — ≤15 с на 5000 (нужно 333 пакет/с).
 
+### Сверка с URPM 4.65.1 / urpm-tools 2.3.7 (2026-12-05)
+
+- **Добавлены `disttag` (RPMTAG_DISTTAG=1155) и `distepoch` (1218)** в `RpmInfo`;
+  `synthesis.rs` выводит `@<disttag>@<distepoch>` в конце `@info@`, как
+  `URPM::pack_header()` (это требование существует ещё с URPM 4.20).
+  Проверено на фикстурах: видимый disttag `rosa13` хранится как DISTTAG=`rosa13`
+  (DISTEPOCH отсутствует), а `R11` — как пара DISTTAG=`R` + DISTEPOCH=`11`.
+  `URPM::Resolve::fullname_parts()` собирает их в видимый disttag, но значения
+  независимы: у `zstd` это `R` + `11` → `@R@11`, а у ROSA-пакетов вроде
+  `lib64cbor0` — `R11` + `0` → `@R11@0`. Парсер читает оба тега дословно,
+  без предположений о формате.
+- **Добавлен `@suggests@`**: записи с `RPMSENSE_MISSINGOK` (бит 19 = 0x80000)
+  переносятся из `@requires@`; если их нет, читаются теги SUGGESTSNAME/FLAGS/
+  VERSION (1156/1158/1157). Поле `suggests` добавлено в `RpmInfo`.
+- **Исправлена маска `[*]`**: вместо неверного `0x10000` (TRIGGERIN) теперь
+  `0x1e40` = PREREQ | SCRIPT_PRE | SCRIPT_POST | SCRIPT_PREUN | SCRIPT_POSTUN,
+  по `print_list_entry()` и `rpmdb/rpmevr.h` из rpm5.
+- **Убраны фиксированные лимиты** `string_array()` (4096) и `int32()` (65536):
+  границы выводятся из `data_size` заголовка. Причина — буферы эталона
+  увеличены с 16*BUFSIZ до 64*BUFSIZ в `pack_list`, `Pkg_build_info` и
+  `Urpm_parse_synthesis__XS`.
+- Обновлены `docs/formats[_{ru}].md` и тесты (новый synthesis-тест на
+  dist/suggests, расширенный тест rpm5-фикстуры).
+- Добавлены фикстуры `apk-tools-2.14.11-1-R110.x86_64.rpm`,
+  `apk-tools-2.14.11-1.src.rpm`, `apk-tools-3.0.8-1.src.rpm`,
+  `appspec-0.6.20-1-R110.x86_64.rpm`. Проверка подтвердила независимость
+  полей: R110-пакеты содержат DISTTAG=`R11` / DISTEPOCH=`0` (в `urpmq`:
+  `Dist=R11`, `DEpoch=0`), а zstd — `R` / `11`.
+- Новые тесты: `reads_disttag_and_distepoch_verbatim` (таблица ожидаемых
+  значений по фикстурам) и `info_line_uses_dist_fields_from_real_package`
+  (проверка, что `@info@` заканчивается на `@R11@0`).
+- Не требуют изменений: формат Packdrakeng (`open_archive` не менялся),
+  `build_header()`, `print_list_entry()`, конфиг-API URPM и очистка ядер
+  urpm-tools 2.3.7.
+
 ---
 
 ## [0.1.0] — 2026-11-21

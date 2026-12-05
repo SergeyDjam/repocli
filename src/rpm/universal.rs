@@ -43,13 +43,35 @@ const TAG_CONFLICTFLAGS: u32 = 1053;
 const TAG_OBSOLETENAME: u32 = 1090;
 const TAG_OBSOLETEVERSION: u32 = 1091;
 const TAG_OBSOLETEFLAGS: u32 = 1092;
+const TAG_DISTTAG: u32 = 1155;
+const TAG_SUGGESTSNAME: u32 = 1156;
+const TAG_SUGGESTSVERSION: u32 = 1157;
+const TAG_SUGGESTSFLAGS: u32 = 1158;
+const TAG_DISTEPOCH: u32 = 1218;
 
 // URPM::print_list_entry(): Fstr[(flags >> 1) & 0x7]
 const FLAG_STRINGS: [&str; 8] = ["?0", "<", ">", "?3", "==", "<=", ">=", "?7"];
+// rpmevr.h (rpm5): PREREQ | SCRIPT_PRE | SCRIPT_POST | SCRIPT_PREUN | SCRIPT_POSTUN
+const PREREQ_SCRIPT_MASK: u32 = 0x1e40;
+const RPMSENSE_MISSINGOK: u32 = 0x80000;
+const RPMSENSE_RPMLIB: u32 = 0x1000000;
+
+#[derive(Clone, Copy)]
+enum DepKind {
+    Requires,
+    MissingOkOnly,
+    All,
+}
 
 /// Build dependency entries in the exact form produced by URPM:
 /// `name[op evr]`, joined by '@' in the synthesis writer.
-fn dependencies(header: &Header<'_>, names: u32, versions: u32, flags: u32) -> Vec<String> {
+fn dependencies(
+    header: &Header<'_>,
+    names: u32,
+    versions: u32,
+    flags: u32,
+    kind: DepKind,
+) -> Vec<String> {
     let names = header.string_array(names);
     let versions = header.string_array(versions);
     let flags = header.int32(flags);
@@ -59,12 +81,17 @@ fn dependencies(header: &Header<'_>, names: u32, versions: u32, flags: u32) -> V
         .map(|(i, name)| {
             let mut entry = name;
             let sense = flags.get(i).copied().unwrap_or(0);
-            // RPMSENSE_RPMLIB is skipped by print_list_entry(); bit 14 is
-            // RPMSENSE_FIND_REQUIRES and must be kept.
-            if sense & 0x1000000 != 0 {
-                return String::new();
+            // URPM::pack_header() splits REQUIRENAME entries with RPMSENSE_MISSINGOK
+            // into @suggests@; rpmlib() entries are never emitted.
+            match kind {
+                DepKind::Requires if sense & (RPMSENSE_RPMLIB | RPMSENSE_MISSINGOK) != 0 => {
+                    return String::new()
+                }
+                DepKind::MissingOkOnly if sense & RPMSENSE_MISSINGOK == 0 => return String::new(),
+                DepKind::All if sense & RPMSENSE_RPMLIB != 0 => return String::new(),
+                _ => {}
             }
-            if sense & 0x10000 != 0 {
+            if sense & PREREQ_SCRIPT_MASK != 0 {
                 entry.push_str("[*]");
             }
             if let Some(version) = versions.get(i) {
@@ -115,6 +142,25 @@ pub fn read_mapped(path: &Path, mmap: &[u8]) -> Result<RpmInfo> {
         return Err(anyhow!("main header has no NAME tag (tag {})", TAG_NAME));
     }
 
+    // rpm5 stores "suggests" either as MISSINGOK-flagged requirements or,
+    // on newer packages, in dedicated SUGGESTS* tags (URPM::pack_header).
+    let mut suggests = dependencies(
+        &main,
+        TAG_REQUIRENAME,
+        TAG_REQUIREVERSION,
+        TAG_REQUIREFLAGS,
+        DepKind::MissingOkOnly,
+    );
+    if suggests.is_empty() {
+        suggests = dependencies(
+            &main,
+            TAG_SUGGESTSNAME,
+            TAG_SUGGESTSVERSION,
+            TAG_SUGGESTSFLAGS,
+            DepKind::All,
+        );
+    }
+
     Ok(RpmInfo {
         path: path.to_path_buf(),
         raw_header: main.raw.to_vec(),
@@ -130,19 +176,36 @@ pub fn read_mapped(path: &Path, mmap: &[u8]) -> Result<RpmInfo> {
         sourcerpm: main.string(TAG_SOURCERPM).unwrap_or_default(),
         size: main.int32(TAG_SIZE).into_iter().next().unwrap_or(0) as u64,
         group: main.string(TAG_GROUP).unwrap_or_default(),
-        provides: dependencies(&main, TAG_PROVIDENAME, TAG_PROVIDEVERSION, TAG_PROVIDEFLAGS),
-        requires: dependencies(&main, TAG_REQUIRENAME, TAG_REQUIREVERSION, TAG_REQUIREFLAGS),
+        disttag: main.string(TAG_DISTTAG),
+        distepoch: main.string(TAG_DISTEPOCH),
+        provides: dependencies(
+            &main,
+            TAG_PROVIDENAME,
+            TAG_PROVIDEVERSION,
+            TAG_PROVIDEFLAGS,
+            DepKind::All,
+        ),
+        requires: dependencies(
+            &main,
+            TAG_REQUIRENAME,
+            TAG_REQUIREVERSION,
+            TAG_REQUIREFLAGS,
+            DepKind::Requires,
+        ),
+        suggests,
         conflicts: dependencies(
             &main,
             TAG_CONFLICTNAME,
             TAG_CONFLICTVERSION,
             TAG_CONFLICTFLAGS,
+            DepKind::All,
         ),
         obsoletes: dependencies(
             &main,
             TAG_OBSOLETENAME,
             TAG_OBSOLETEVERSION,
             TAG_OBSOLETEFLAGS,
+            DepKind::All,
         ),
         files: file_list(&main),
         changelog_time: main
